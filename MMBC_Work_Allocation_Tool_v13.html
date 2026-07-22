@@ -837,8 +837,42 @@ function isPersonName(n){
   if(t.split(/\s+/).length===1&&hasAny(low,STATUS_RX))return false;
   return /^[A-Za-z][A-Za-z.'-]*(?:\s+[A-Za-z][A-Za-z.'-]*){0,3}$/.test(t);
 }
+/* "Surname, Firstname" -> "Firstname Surname"; strips LTR marks. */
+function normAuthor(a){
+  if(!a)return null;
+  a=String(a).replace(/[\u200e\u200f\u202a-\u202e]/g,'').trim();
+  var m=/^([^,]+),\s*(.+)$/.exec(a);
+  if(m)a=(m[2]+' '+m[1]);
+  return a.replace(/\s+/g,' ').trim();
+}
+/* CRM activity-thread format used by the live dump, e.g.
+   "--- Kennedy, Lucy - 20/07/2026 02:16:51 PM ^ 2026-07-20T13:16:51Z<comment>"
+   Each entry starts with "---", carries an author, a UK date, and an ISO stamp;
+   an optional "(by Name)" gives who actually posted it. Newest entry appears first. */
+var ENTRY_HDR=/-{2,}\s*([^\n]+?)\s*-\s*\d{1,2}\/\d{1,2}\/\d{4}[^\^]*?\^\s*(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z)\s*(?:\(\s*by\s*([^)]*?)\s*\))?/g;
+function splitEntryThread(desc){
+  var heads=[],m;
+  ENTRY_HDR.lastIndex=0;
+  while((m=ENTRY_HDR.exec(desc))!==null){
+    heads.push({start:m.index,textStart:ENTRY_HDR.lastIndex,
+      author:normAuthor(m[3]||m[1]),byAuthor:m[3]?normAuthor(m[3]):null,ts:m[2]});
+    if(ENTRY_HDR.lastIndex===m.index)ENTRY_HDR.lastIndex++;
+  }
+  if(heads.length<1)return null; /* not this format -> other parsers */
+  var segs=[];
+  for(var i=0;i<heads.length;i++){
+    var end=i+1<heads.length?heads[i+1].start:desc.length;
+    var text=desc.slice(heads[i].textStart,end).replace(/[\u200e\u200f]/g,'').trim();
+    /* drop a trailing "01 July 2026 GLA" style target-date footer on the oldest entry */
+    if(i===heads.length-1)text=text.replace(/\s*\d{1,2}\s+[A-Z][a-z]+\s+\d{4}\s+[A-Z]{2,4}\s*$/,'').trim();
+    segs.push({raw:text,ts:heads[i].ts,author:heads[i].author,order:i});
+  }
+  return segs;
+}
 function splitSegments(desc){
   if(!desc)return[];
+  var thread=splitEntryThread(desc);
+  if(thread)return thread;
   var parts;
   if(desc.indexOf('\u2014')!==-1)parts=desc.split(/\u2014/g);
   else if(/\s--+\s/.test(desc))parts=desc.split(/\s--+\s/g);
@@ -986,25 +1020,25 @@ function harvestSchemes(text){
 
 /* ---------- compact rules classifier: base family scoring ---------- */
 var RULES=[
- {label:'Data Manipulation',pri:72,strong:['manipulate the data','manipulate data','data manipulation','categorise the data','categorise data','clean the data','cleanse the data','reconcile the data','validate the data','check the data','work on the data','prepare the data','format the data','upload the data','data for review','sense check the data','check member data','check the membership data','collate the data'],medium:['data manipulated','membership data checked','data checked and validated','membership data','member data','data file','data sheet','census data','renewal data','data checking','data cleansing','data upload'],exclude:['data has been manipulated','data manipulated','data sent for pr','data pr accepted','data has been sent','data sent to insurer','data already shared']},
- {label:'Email- Data to Insurer',pri:74,strong:['send the data to insurer','send data to insurer','issue data to insurer','data to insurer','email the data to insurer','share the data with insurer','forward the data to insurer','submit the data to insurer','draft the data email','send data across to the market'],medium:['data sent to insurer','data email','send to insurer','data to the market'],exclude:['data sent to insurer','already sent to insurer']},
- {label:'Accounts',pri:70,strong:['check the accounts','check accounts','accounts received','prepare the accounts','issue the accounts','send the accounts','accounts to be checked','verify the accounts','reconcile the accounts','inception accounts','termination accounts','adjustment accounts','renewal accounts','final accounts','accounts workings','premium workings','premium calculation','check the invoice','accounts are due','calculate the premium','check the premium workings','accounts have come in'],medium:['invoice','credit note','debit note','account statement','dpi received','billing','premium due','accounts'],exclude:['accounts have been checked','accounts checked and','accounts already sent','accounts sent for pr']},
+ {label:'Data Manipulation',pri:72,strong:['manipulate the data','manipulate data','manip the data','manip data','manip gla','manip gip','maniup data','data manipulation','categorise the data','categorise data','re categorise data','recategorise data','re categorise','process the data','process data','check and process data','clean the data','cleanse the data','reconcile the data','validate the data','check the data','work on the data','prepare the data','prepare for engage','prepare data for engage','manipulate and prepare','format the data','upload the data','data for review','data to check','check and manipulate','sense check the data','check member data','check the membership data','collate the data'],medium:['data manipulated','membership data checked','data checked and validated','membership data','member data','data file','data sheet','census data','renewal data','data checking','data cleansing','data upload'],exclude:['data has been manipulated','data manipulated','data sent for pr','data pr accepted','data has been sent','data sent to insurer','data already shared','data have been manipulated']},
+ {label:'Email- Data to Insurer',pri:74,strong:['send the data to insurer','send data to insurer','issue data to insurer','data to insurer','email the data to insurer','share the data with insurer','forward the data to insurer','submit the data to insurer','draft the data email','send data across to the market','data pr approved','data pr accepted please draft email','draft email to insurer','draft the email to insurer','draft email to the insurer','email to insurer','send to insurer'],medium:['data sent to insurer','data email','data to the market'],exclude:['data sent to insurer','already sent to insurer','email sent to insurer','email to insurer has been sent']},
+ {label:'Accounts',pri:70,strong:['check the accounts','check accounts','check and draft email to client','accounts received','accounts rec','accounts to check','requested accounts','prepare the accounts','issue the accounts','send the accounts','accounts to be checked','verify the accounts','reconcile the accounts','manip the accounts','manipulate the accounts','manip renewal accounts','renewal accounts','inception accounts','termination accounts','adjustment accounts','final accounts','accounts workings','premium workings','premium calculation','check the invoice','accounts are due','calculate the premium','check the premium workings','accounts have come in','add into accounts email','into accounts email'],medium:['invoice','credit note','debit note','account statement','dpi received','billing','premium due','accounts'],exclude:['accounts have been checked','accounts checked and','accounts already sent','accounts sent for pr','accounts sent to client']},
  {label:'Policy Check',pri:66,strong:['check the policy document','check the policy','policy check','verify the policy','check the policy schedule','check the schedule','check the wording','review the policy document','check policy docs'],medium:['schedule checked','policy checked','policy checking','schedule check','wording check'],exclude:['policy has been checked','policy checked and sent']},
  {label:'Email- Policy Doc to Client',pri:64,strong:['re-issue to client','reissue to client','amend the schedule and re-issue','amend the schedule and reissue','re-issue the schedule to client','send the policy documents to client','issue the policy documents','send policy docs to client','policy documents to client','issue the policy schedule','issue policy schedule','share the policy schedule with client','send the schedule to client','send policy wording to client'],medium:['policy document','policy schedule','policy pack'],exclude:['policy documents sent','schedule already issued']},
- {label:'Market Review Report',pri:76,strong:['market review report','recommendation report','produce the mrr','complete the mrr','broking report','market exercise report','draft the market review','market review'],medium:['mrr','review report','recommendation'],exclude:['mrr has been sent','report already shared']},
+ {label:'Market Review Report',pri:76,strong:['market review report','recommendation report','produce the mrr','complete the mrr','broking report','market exercise report','draft the market review','market review','draft report','draft the report','draft a report','please draft report','generate report','generate the report','generate a report','generate new report','create a report','create a gla and gip report','create a gla and gip report'],medium:['mrr','review report','recommendation'],exclude:['mrr has been sent','report already shared','report sent','report has been sent','mrr sent','report drafted and sent','no review report']},
  {label:'No Review Report',pri:76,strong:['no review report','no market review','no review letter','non review report','nrr required','produce the nrr'],medium:['nrr','no review'],exclude:['nrr has been sent']},
  {label:'Quote Summary',pri:74,strong:['check the quotes','quotes received','revised quotes','quote summary','summarise the quotes','compare the quotes','quote comparison','quotes have come in','terms received','summarise the terms','summary of quotes','collate the quotes','quotes are in'],medium:['quotes summarised','quotes have been summarised','summarised and shared','quotation received','quote received','terms from insurer'],exclude:['quote summary sent','quotes already summarised']},
  {label:'RFQ 1',pri:78,strong:['issue the rfq','issue rfq','send the rfq','send rfq','rfq to be issued','raise the rfq','request for quotation','go to market','approach the market','request quotes from insurer','obtain quotes','invite quotes','seek quotes','launch the rfq','request quote'],medium:['rfq','quotation request','market approach'],exclude:['rfq has been sent','rfq already issued']},
  {label:'AML',pri:80,strong:['aml check','anti money laundering','sanctions check','client due diligence','cdd check','kyc check','run the aml check'],medium:['aml','kyc','cdd','due diligence'],exclude:['aml completed','aml has been done']},
  {label:'COP Creation',pri:78,strong:['cop creation','create the cop','issue the cop','prepare the cop','certificate of participation','set up the cop'],medium:['cop'],exclude:['cop created','cop has been issued']},
- {label:'HBB Client setup',pri:78,strong:['hbb client setup','hbb set up','set up on hbb','create the client on hbb','new client setup','onboard the client on hbb'],medium:['hbb','client set up'],exclude:['hbb setup completed','client has been set up']},
+ {label:'HBB Client setup',pri:78,strong:['hbb client setup','hbb set up','set up on hbb','create the client on hbb','new client setup','onboard the client on hbb','set the client up on hbb','client set up on hbb'],medium:[],exclude:['hbb setup completed','client has been set up','saved to hbb','updated hbb','update hbb','saved on hbb','uploaded to hbb','added to hbb','on hbb']},
  {label:'Handover',pri:40,strong:['handover','hand over the case','handing over','transfer the case','case transfer','reassign the case','handover note'],medium:['reassign'],exclude:[]},
  {label:'Email- DPI Chaser to Insurer',pri:72,strong:['dpi chaser','chase the dpi','chase insurer for dpi','dpi outstanding','dpi not received','chase for dpi','dpi still awaited'],medium:['dpi'],exclude:['dpi received']},
  {label:'Email- Data Chaser to Client',pri:73,strong:['chase the client for the membership data','chase client for membership data','chase the client for data','chase the client for data','chase client for data','data chaser','data not received from client','follow up with client for data','remind the client for data','data outstanding from client','chase for the membership data'],medium:['chase data','awaiting data'],exclude:['data received from client']},
  {label:'Email- Query to Provider',pri:60,strong:['query from the insurer','look into the query','look into the query from the insurer','query from provider','query to provider','raise a query with provider','raise query with the insurer','clarification from provider','ask the provider','query with insurer','raise a query','revert to insurer with query'],medium:['provider query','insurer query'],exclude:['query resolved']},
  {label:'Email- Account Chaser to Provider',pri:71,strong:['account chaser','chase the provider for accounts','chase for accounts','accounts not received','accounts outstanding','follow up for accounts','chase insurer for account','accounts still awaited'],medium:['chase accounts','awaiting accounts'],exclude:['accounts received']},
  {label:'Email- Account to Client 1',pri:68,strong:['send the accounts to client','issue the accounts to client','accounts to client','email the accounts to the client','forward the accounts to client'],medium:[],exclude:['accounts sent to client']},
- {label:'Email- Payment Chaser to Client',pri:75,strong:['premium is outstanding','premium outstanding','chase the client for payment','chase for the outstanding premium','premium chaser','outstanding premium','payment chaser','chase the payment','chase payment','chase the premium','premium outstanding','payment reminder','unpaid premium','premium not received','overdue premium'],medium:['premium is outstanding','payment outstanding','unpaid','overdue'],exclude:['payment received','premium has been paid']},
+ {label:'Email- Payment Chaser to Client',pri:75,strong:['premium is outstanding','premium outstanding','chase the client for payment','chase for the outstanding premium','premium chaser','premium to chase','premium chase','draft premium chaser','draft the premium chaser','draft payment chaser','premium chaser received','premium chaser to client','outstanding premium','payment chaser','chase the payment','chase payment','chase the premium','payment reminder','unpaid premium','premium not received','overdue premium','not yet paid'],medium:['premium is outstanding','payment outstanding','unpaid','overdue'],exclude:['payment received','premium has been paid','payment chaser sent','premium chaser sent','payment chaser sent for pr']},
  {label:'Email- Payment Confirmation to Insurer',pri:72,strong:['payment confirmation to insurer','confirm the payment to insurer','advise the insurer of payment','confirm remittance','notify insurer of payment','send payment confirmation'],medium:['remittance','payment confirmation'],exclude:['payment confirmation sent']},
  {label:'Email- Indicative Terms Chaser to Insurer',pri:73,strong:['indicative terms chaser','chase the indicative terms','indicative terms outstanding','chase for indicative','indicative terms not received'],medium:['indicative terms'],exclude:['indicative terms received']},
  {label:'Email- Indicative Rate to Client',pri:72,strong:['indicative rate to client','send the indicative rate','indicative terms to client','share the indicative rate','indicative pricing to client'],medium:['indicative rate','indicative pricing'],exclude:['indicative rate sent']},
@@ -1494,6 +1528,17 @@ async function runAll(){
       else if(shortName&&(!schemesAll.length||String(schemesAll[0])===shortName.toUpperCase()))schemes=schemesAll.length?schemesAll:[shortName.toUpperCase()];
       var urgent=/\burgent\b/i.test(rowText)||/\basap\b/i.test(rowText);
       var rb=MMBC.rulesClassify(src.text||desc);
+      /* Curated ActivityName/SubActivity are reliable task labels — use them to
+         rescue rows where the latest comment is just "please proceed / send" or
+         has no matching keyword, rather than dropping to Handover. */
+      if(rb.label==='Handover'||rb.conf<50){
+        var auxText=(cell(row,map.activityName)+' '+cell(row,map.subActivity)).trim();
+        if(auxText){
+          var rbAux=MMBC.rulesClassify(auxText);
+          if(rbAux.label!=='Handover')rb={label:rbAux.label,conf:Math.min(70,rbAux.conf),
+            why:'from Activity Name/SubActivity ('+rbAux.why+')',candidates:rbAux.candidates};
+        }
+      }
       var earlier='';
       if(nat.nature==='Fresh'){
         var li=ordered.indexOf(latest);
