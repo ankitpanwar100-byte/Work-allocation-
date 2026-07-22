@@ -754,7 +754,7 @@ var KNOWN_SCHEMES=['GLA','GIP','EXC','CIL','GLP','SPI','GCI','DISP','REG'];
 var ALLOWED=[
  'Accounts 1','Accounts 2','Accounts 3','AML','COP Creation',
  'No Review Report 1','No Review Report 2','No Review Report 3',
- 'Data Manipulation 1','Data Manipulation 2','Data Manipulation 3',
+ 'Data Manipulation',
  'Market Review Report 1','Market Review Report 2','Market Review Report 3',
  'Policy Check','RFQ 1','Quote Summary','HBB Client setup','Handover',
  'Email- DPI Chaser to Insurer','Email- Data Chaser to Client','Email- Data to Insurer',
@@ -774,7 +774,10 @@ var BASE_LABELS=['Accounts','Data Manipulation','Market Review Report','No Revie
  'Email- Quote Chaser to Insurer','Email- On risk email to new insurer',
  'Email- Off risk email to existing insurer','Email- Policy Doc to Client'];
 
-var NUMBERED={'Accounts':1,'Data Manipulation':1,'Market Review Report':1,'No Review Report':1};
+/* Data Manipulation is intentionally left OUT — it stays a bare "Data Manipulation"
+   with no 1/2/3 suffix. Accounts/MRR/NRR keep the scheme-count number
+   (e.g. GLA+GIP combined on one Accounts row = "Accounts 2"). */
+var NUMBERED={'Accounts':1,'Market Review Report':1,'No Review Report':1};
 var REVIEW_PROCESS={'No Review Report':1,'Market Review Report':1,'RFQ 1':1,'Quote Summary':1,
  'Email- Indicative Terms Chaser to Insurer':1,'Email- Indicative Rate to Client':1,'Email- Quote Chaser to Insurer':1};
 var GATED_COMBINE={'Accounts':1,'Email- Account to Client 1':1,'Email- Data to Insurer':1,'Market Review Report':1};
@@ -1170,7 +1173,7 @@ function runQA(rows){
   var unknownPolicy=rows.filter(function(r){return r.policyType==='UNKNOWN';}).length;
   add('F','No Policy Type left UNKNOWN when a scheme exists anywhere',unknownPolicy===0,
     unknownPolicy?unknownPolicy+' row(s) have no scheme anywhere in the row':'');
-  var phantom=rows.filter(function(r){return /^Data Manipulation \d$/.test(r.taskType)&&r._dmJustified===false;}).length;
+  var phantom=rows.filter(function(r){return /^Data Manipulation( \d)?$/.test(r.taskType)&&r._dmJustified===false;}).length;
   add('G','No Data Manipulation without a direct instruction',phantom===0,phantom?phantom+' flagged for review':'');
   add('H','Activity Nature judged from the latest comment only',true);
   add('I','Source Comment: Fresh = latest ask, Response = earlier instruction',true);
